@@ -72,25 +72,30 @@ def main():
         with lock:
             fout.write(json.dumps(rec, ensure_ascii=False) + "\n"); fout.flush()
 
-    # 1) 開催場と締切時刻
-    jcds = venues(hd)
-    sched = []  # (fire_time, jcd, rno, deadline, tag)
-    for jcd in jcds:
-        h = get(BASE.format(page="odds2tf", rno=1, jcd=jcd, hd=hd))
-        time.sleep(1)
-        if not h:
-            continue
-        dls = exacta_quinella(h)["deadlines"]
-        log(dict(kind="schedule", hd=hd, jcd=jcd, deadlines=dls, fetched=now().isoformat()))
-        for i, t in enumerate(dls, start=1):
-            T = dt.datetime.combine(today, dt.time.fromisoformat(t if len(t) == 5 else "0" + t), JST)
-            if T > until or (a.frm != "00:00" and T <= frm) or T + dt.timedelta(minutes=a.final_after) < now():
+    # 1) 開催場と締切時刻(開催一覧や締切の取得に失敗して予定が空のときは、until の手前まで1分おきに再試行する)
+    for attempt in range(60):
+        jcds = venues(hd)
+        sched = []  # (fire_time, jcd, rno, deadline, tag)
+        for jcd in jcds:
+            h = get(BASE.format(page="odds2tf", rno=1, jcd=jcd, hd=hd))
+            time.sleep(1)
+            if not h:
                 continue
-            for off in offsets:
-                ft = T - dt.timedelta(minutes=off)
-                if ft > now():
-                    sched.append((ft, jcd, i, T, f"T-{off}"))
-            sched.append((T + dt.timedelta(minutes=a.final_after), jcd, i, T, "final"))
+            dls = exacta_quinella(h)["deadlines"]
+            log(dict(kind="schedule", hd=hd, jcd=jcd, deadlines=dls, fetched=now().isoformat()))
+            for i, t in enumerate(dls, start=1):
+                T = dt.datetime.combine(today, dt.time.fromisoformat(t if len(t) == 5 else "0" + t), JST)
+                if T > until or (a.frm != "00:00" and T <= frm) or T + dt.timedelta(minutes=a.final_after) < now():
+                    continue
+                for off in offsets:
+                    ft = T - dt.timedelta(minutes=off)
+                    if ft > now():
+                        sched.append((ft, jcd, i, T, f"T-{off}"))
+                sched.append((T + dt.timedelta(minutes=a.final_after), jcd, i, T, "final"))
+        if sched or now() > until - dt.timedelta(minutes=20):
+            break
+        print(f"attempt {attempt}: venues={len(jcds)} snapshots=0, retry in 60s", flush=True)
+        time.sleep(60)
     heapq.heapify(sched)
     print(f"{hd}: venues={len(jcds)} snapshots={len(sched)} from={a.frm} until={a.until}", flush=True)
 
