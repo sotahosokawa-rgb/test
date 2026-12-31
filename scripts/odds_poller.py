@@ -39,7 +39,8 @@ def get(url, timeout=40):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
                 return r.read().decode("utf-8", errors="replace")
-        except Exception:
+        except Exception as e:
+            print(f"get failed: {e!r} {url}", flush=True)
             time.sleep(3 * (a + 1))
     return None
 
@@ -73,7 +74,8 @@ def main():
             fout.write(json.dumps(rec, ensure_ascii=False) + "\n"); fout.flush()
 
     # 1) 開催場と締切時刻(開催一覧や締切の取得に失敗して予定が空のときは、until の手前まで1分おきに再試行する)
-    for attempt in range(60):
+    attempt = 0
+    while True:
         jcds = venues(hd)
         sched = []  # (fire_time, jcd, rno, deadline, tag)
         for jcd in jcds:
@@ -95,6 +97,7 @@ def main():
         if sched or now() > until - dt.timedelta(minutes=20):
             break
         print(f"attempt {attempt}: venues={len(jcds)} snapshots=0, retry in 60s", flush=True)
+        attempt += 1
         time.sleep(60)
     heapq.heapify(sched)
     print(f"{hd}: venues={len(jcds)} snapshots={len(sched)} from={a.frm} until={a.until}", flush=True)
